@@ -20,8 +20,8 @@ List the most significant changes.
 ## 6.0.2
 
 Bugfix i light-saver:
- - Node-RED krasjer ikke lenger når en enhet ikke svarer. 
- - Opprydding ved oppstart slår av lys som skulle vært slått av når Node-RED var nede.
+ - Node-RED will not crash when calling a service and the device does not respond. 
+ - At startup, turn off lights that should have been turned off while Node-RED was down.
 
 ## 6.0.1
 
