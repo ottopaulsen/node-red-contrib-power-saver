@@ -319,7 +319,8 @@ module.exports = function (RED) {
     // Function to fetch current states from Home Assistant.
     // force = true re-reads entities that already have a cached state.
     const fetchMissingStates = function (force = false) {
-      funcs.fetchMissingStates(nodeConfig, state, nodeWrapper, homeAssistant, null, force);
+      const initialTimedOutSet = funcs.fetchMissingStates(nodeConfig, state, nodeWrapper, homeAssistant, null, force);
+      const litAtStartup = [];
 
       // Fetch initial light states
       try {
@@ -332,6 +333,7 @@ module.exports = function (RED) {
               const actualLevel = funcs.extractBrightnessLevel(stateObj);
               light.actualLevel = actualLevel;
               light.lastChanged = stateObj.last_changed || stateObj.last_updated;
+              if (stateObj.state === "on") litAtStartup.push(light);
               debugLog(`Fetched initial state for light ${light.entity_id}: ${actualLevel}%`);
             } else {
               nodeWrapper.warn(`State not found for light ${light.entity_id}`);
@@ -340,6 +342,19 @@ module.exports = function (RED) {
         }
       } catch (err) {
         nodeWrapper.warn(`Failed to fetch light states: ${err.message}`);
+      }
+
+      // Startup clean-up. checkTimeouts only turns lights off on the
+      // transition into timed out, so a node that starts up already timed out
+      // would leave any lit light on forever. That happens when Node-RED
+      // restarts (or crashes) after the last trigger went off but before the
+      // timeout fired: the turn-off is lost. Turn such lights off now.
+      if (initialTimedOutSet && state.timedOut === true && nodeConfig.override === "auto" && litAtStartup.length > 0) {
+        debugLog(
+          `Started already timed out with lights on (${litAtStartup.map((l) => l.entity_id).join(", ")}), turning them off`,
+        );
+        funcs.turnOffAllLights(nodeConfig, litAtStartup, nodeWrapper, homeAssistant);
+        node.status({ fill: "yellow", shape: "ring", text: "Timed out - lights off" });
       }
 
       // Start timeout check timer if we have state and interval not yet running

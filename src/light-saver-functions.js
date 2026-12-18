@@ -395,6 +395,38 @@ function findCurrentLevel(config, node, clock = null) {
 }
 
 /**
+ * Call a Home Assistant service without letting a failure crash Node-RED.
+ *
+ * websocket.send() returns a promise that rejects when Home Assistant refuses
+ * the call, for example when a device does not respond ("Device communication
+ * error"). Left unhandled, that rejection terminates the whole Node-RED
+ * process, so every flow stops and timers in progress are lost.
+ * @param {object} config - Configuration object with debugLog flag
+ * @param {object} node - Node-RED node object for logging
+ * @param {object} homeAssistant - Home Assistant integration object
+ * @param {string} domain - Service domain (light/switch)
+ * @param {string} service - Service name (turn_on/turn_off)
+ * @param {object} serviceData - Service data including entity_id
+ */
+function callService(config, node, homeAssistant, domain, service, serviceData) {
+  const describe = (err) => (err && err.message) || (err && err.error && err.error.message) || JSON.stringify(err);
+  const fail = (err) => node.warn(`${domain}.${service} for ${serviceData.entity_id} failed: ${describe(err)}`);
+  try {
+    const result = homeAssistant.websocket.send({
+      type: "call_service",
+      domain: domain,
+      service: service,
+      service_data: serviceData,
+    });
+    if (result && typeof result.catch === "function") {
+      result.catch(fail);
+    }
+  } catch (err) {
+    fail(err);
+  }
+}
+
+/**
  * Control lights by sending commands to Home Assistant
  * @param {object} config - Configuration object with debugLog flag
  * @param {array} lights - Array of light entities
@@ -421,36 +453,17 @@ function controlLights(config, lights, level, node, homeAssistant) {
       const service = level === 0 ? "turn_off" : "turn_on";
       debugLog(config, node, `Calling ${domain}.${service} for ${entityId}`);
 
-      homeAssistant.websocket.send({
-        type: "call_service",
-        domain: domain,
-        service: service,
-        service_data: {
-          entity_id: entityId,
-        },
-      });
+      callService(config, node, homeAssistant, domain, service, { entity_id: entityId });
     } else if (domain === "light") {
       // For lights: set brightness percentage
       if (level === 0) {
         debugLog(config, node, `Calling ${domain}.turn_off for ${entityId}`);
-        homeAssistant.websocket.send({
-          type: "call_service",
-          domain: domain,
-          service: "turn_off",
-          service_data: {
-            entity_id: entityId,
-          },
-        });
+        callService(config, node, homeAssistant, domain, "turn_off", { entity_id: entityId });
       } else {
         debugLog(config, node, `Calling ${domain}.turn_on for ${entityId} with brightness ${level}%`);
-        homeAssistant.websocket.send({
-          type: "call_service",
-          domain: domain,
-          service: "turn_on",
-          service_data: {
-            entity_id: entityId,
-            brightness_pct: level,
-          },
+        callService(config, node, homeAssistant, domain, "turn_on", {
+          entity_id: entityId,
+          brightness_pct: level,
         });
       }
     }
@@ -475,14 +488,7 @@ function turnOffAllLights(config, lights, node, homeAssistant) {
     light.setLevel = 0;
 
     debugLog(config, node, `Calling ${domain}.turn_off for ${entityId}`);
-    homeAssistant.websocket.send({
-      type: "call_service",
-      domain: domain,
-      service: "turn_off",
-      service_data: {
-        entity_id: entityId,
-      },
-    });
+    callService(config, node, homeAssistant, domain, "turn_off", { entity_id: entityId });
   });
 }
 
@@ -754,6 +760,7 @@ module.exports = {
   handleStateChange,
   findCurrentLevel,
   findLevelConfig,
+  callService,
   controlLights,
   turnOffAllLights,
   checkTimeouts,

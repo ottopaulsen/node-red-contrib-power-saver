@@ -379,6 +379,68 @@ describe("light-saver-functions", function () {
     });
   });
 
+  describe("callService (failed service calls must not crash Node-RED)", function () {
+    const config = { debugLog: false };
+
+    it("should catch a rejected service call and warn", async function () {
+      // Home Assistant rejects with a plain object when a device does not respond
+      mockWebsocket.send = sinon
+        .stub()
+        .returns(Promise.reject({ code: "home_assistant_error", message: "Device communication error" }));
+
+      funcs.turnOffAllLights(config, [{ entity_id: "switch.outdoor" }], mockNode, mockHomeAssistant);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNode.warn.calledOnce).to.be.true;
+      expect(mockNode.warn.firstCall.args[0]).to.include("switch.turn_off for switch.outdoor failed");
+      expect(mockNode.warn.firstCall.args[0]).to.include("Device communication error");
+    });
+
+    it("should catch a synchronous throw and warn", function () {
+      mockWebsocket.send = sinon.stub().throws(new Error("not connected"));
+
+      funcs.controlLights(config, [{ entity_id: "light.porch" }], 60, mockNode, mockHomeAssistant);
+
+      expect(mockNode.warn.calledOnce).to.be.true;
+      expect(mockNode.warn.firstCall.args[0]).to.include("not connected");
+    });
+
+    it("should send the same message as before", function () {
+      funcs.controlLights(config, [{ entity_id: "light.porch" }], 60, mockNode, mockHomeAssistant);
+
+      expect(mockWebsocket.send.firstCall.args[0]).to.deep.equal({
+        type: "call_service",
+        domain: "light",
+        service: "turn_on",
+        service_data: { entity_id: "light.porch", brightness_pct: 60 },
+      });
+      expect(mockNode.warn.called).to.be.false;
+    });
+  });
+
+  describe("fetchMissingStates at startup after the timeout passed", function () {
+    it("should report the initial timedOut as set and true", function () {
+      // Last trigger went off 10 minutes ago with a 5 minute timeout: the
+      // node starts timed out, so light-saver.js must turn lit lights off.
+      mockWebsocket.states = {
+        "binary_sensor.person": { state: "off", last_changed: "2026-01-29T15:20:00Z" },
+      };
+      const config = {
+        debugLog: false,
+        lightTimeout: 5,
+        triggers: [{ entity_id: "binary_sensor.person" }],
+        nightSensor: null,
+        levels: [{ fromTime: "00:00", level: 100 }],
+      };
+      const state = {};
+
+      const initialSet = funcs.fetchMissingStates(config, state, mockNode, mockHomeAssistant, mockClock);
+
+      expect(initialSet).to.be.true;
+      expect(state.timedOut).to.be.true;
+    });
+  });
+
   describe("checkTimeouts", function () {
     it("should not timeout if any trigger is on", function () {
       const config = {

@@ -17,6 +17,12 @@ tags:
 
 List the most significant changes.
 
+## 6.0.2
+
+Bugfix i light-saver:
+ - Node-RED krasjer ikke lenger når en enhet ikke svarer. 
+ - Opprydding ved oppstart slår av lys som skulle vært slått av når Node-RED var nede.
+
 ## 6.0.1
 
  - Fix bug in general-add-tariff: treat empty Valid from / Valid to fields as not set,
